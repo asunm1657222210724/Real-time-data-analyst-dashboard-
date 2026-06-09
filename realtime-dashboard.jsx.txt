@@ -1,0 +1,427 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  LineChart, Line, AreaChart, Area, BarChart, Bar,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+} from "recharts";
+
+// ── Palette ──────────────────────────────────────────────────────────────────
+const C = {
+  bg:       "#0B0F1A",
+  surface:  "#111827",
+  border:   "#1E2A3A",
+  accent:   "#38BDF8",   // sky blue — data clarity
+  green:    "#34D399",
+  red:      "#F87171",
+  gold:     "#FBBF24",
+  muted:    "#64748B",
+  text:     "#E2E8F0",
+  dim:      "#94A3B8",
+};
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const now = () => new Date().toLocaleTimeString("en-US", { hour12: false });
+const rand = (base, pct = 0.01) => +(base * (1 + (Math.random() - 0.5) * pct * 2)).toFixed(2);
+const fmt  = (n, d = 2) => n?.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+function useTicker(seed, pct = 0.008, interval = 1500) {
+  const [val, setVal] = useState(seed);
+  const [history, setHistory] = useState(() =>
+    Array.from({ length: 30 }, (_, i) => ({
+      t: `T-${30 - i}`,
+      v: +(seed * (1 + (Math.random() - 0.5) * pct * (30 - i) * 0.3)).toFixed(2),
+    }))
+  );
+  useEffect(() => {
+    const id = setInterval(() => {
+      setVal(prev => {
+        const next = rand(prev, pct);
+        setHistory(h => [...h.slice(-59), { t: now(), v: next }]);
+        return next;
+      });
+    }, interval);
+    return () => clearInterval(id);
+  }, [pct, interval]);
+  return [val, history];
+}
+
+// ── Sub-components ────────────────────────────────────────────────────────────
+function Badge({ label, value, prev, prefix = "", suffix = "", color }) {
+  const up = value >= prev;
+  const pct = prev ? (((value - prev) / prev) * 100).toFixed(2) : "0.00";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <span style={{ fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</span>
+      <span style={{ fontSize: 22, fontWeight: 700, color: color || C.text, fontFamily: "'IBM Plex Mono', monospace" }}>
+        {prefix}{fmt(value)}{suffix}
+      </span>
+      <span style={{ fontSize: 11, color: up ? C.green : C.red, fontFamily: "'IBM Plex Mono', monospace" }}>
+        {up ? "▲" : "▼"} {Math.abs(pct)}%
+      </span>
+    </div>
+  );
+}
+
+function MiniChart({ data, color, dataKey = "v", type = "line" }) {
+  return (
+    <ResponsiveContainer width="100%" height={90}>
+      {type === "area" ? (
+        <AreaChart data={data} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id={`grad-${color}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={color} stopOpacity={0.25} />
+              <stop offset="95%" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <Area type="monotone" dataKey={dataKey} stroke={color} strokeWidth={1.5}
+            fill={`url(#grad-${color})`} dot={false} isAnimationActive={false} />
+        </AreaChart>
+      ) : (
+        <LineChart data={data} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+          <Line type="monotone" dataKey={dataKey} stroke={color} strokeWidth={1.5}
+            dot={false} isAnimationActive={false} />
+        </LineChart>
+      )}
+    </ResponsiveContainer>
+  );
+}
+
+function Card({ children, style = {} }) {
+  return (
+    <div style={{
+      background: C.surface, border: `1px solid ${C.border}`,
+      borderRadius: 12, padding: 20, ...style
+    }}>
+      {children}
+    </div>
+  );
+}
+
+function SectionLabel({ children }) {
+  return (
+    <div style={{
+      fontSize: 10, color: C.muted, textTransform: "uppercase",
+      letterSpacing: "0.12em", marginBottom: 14, display: "flex",
+      alignItems: "center", gap: 8
+    }}>
+      <span style={{ display: "inline-block", width: 6, height: 6, borderRadius: "50%", background: C.accent }} />
+      {children}
+    </div>
+  );
+}
+
+// ── Asset Ticker Panel ────────────────────────────────────────────────────────
+function AssetPanel({ label, seed, color, pct, prefix = "$" }) {
+  const [val, history] = useTicker(seed, pct);
+  const prev = history[history.length - 2]?.v ?? seed;
+  return (
+    <Card>
+      <SectionLabel>{label}</SectionLabel>
+      <Badge label={label} value={val} prev={prev} prefix={prefix} color={color} />
+      <div style={{ marginTop: 12 }}>
+        <MiniChart data={history} color={color} type="area" />
+      </div>
+    </Card>
+  );
+}
+
+// ── Crypto Multi-line ─────────────────────────────────────────────────────────
+function CryptoMulti() {
+  const [btc, btcH] = useTicker(67800, 0.012, 1800);
+  const [eth, ethH] = useTicker(3540,  0.015, 1800);
+  const [sol, solH] = useTicker(182,   0.018, 1800);
+
+  const combined = btcH.map((pt, i) => ({
+    t: pt.t,
+    BTC: pt.v,
+    ETH: ethH[i]?.v,
+    SOL: solH[i]?.v,
+  }));
+
+  return (
+    <Card style={{ gridColumn: "span 2" }}>
+      <SectionLabel>Crypto — multi-asset trend</SectionLabel>
+      <div style={{ display: "flex", gap: 32, marginBottom: 16 }}>
+        {[["BTC", btc, C.gold], ["ETH", eth, C.accent], ["SOL", sol, C.green]].map(([sym, v, col]) => (
+          <div key={sym}>
+            <span style={{ fontSize: 10, color: C.muted, textTransform: "uppercase" }}>{sym}</span>
+            <div style={{ fontSize: 18, fontWeight: 700, color: col, fontFamily: "'IBM Plex Mono', monospace" }}>
+              ${fmt(v)}
+            </div>
+          </div>
+        ))}
+      </div>
+      <ResponsiveContainer width="100%" height={180}>
+        <LineChart data={combined} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={C.border} />
+          <XAxis dataKey="t" tick={{ fontSize: 9, fill: C.muted }} interval={9} />
+          <YAxis yAxisId="btc" orientation="left" tick={{ fontSize: 9, fill: C.gold }} width={56} />
+          <YAxis yAxisId="eth" orientation="right" tick={{ fontSize: 9, fill: C.accent }} width={52} />
+          <Tooltip
+            contentStyle={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 11 }}
+            labelStyle={{ color: C.dim }}
+          />
+          <Legend wrapperStyle={{ fontSize: 10, color: C.dim }} />
+          <Line yAxisId="btc" type="monotone" dataKey="BTC" stroke={C.gold}  strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          <Line yAxisId="eth" type="monotone" dataKey="ETH" stroke={C.accent} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          <Line yAxisId="eth" type="monotone" dataKey="SOL" stroke={C.green} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </Card>
+  );
+}
+
+// ── Weather Panel ─────────────────────────────────────────────────────────────
+const WEATHER_CITIES = [
+  { name: "New York",  temp: 22, hum: 58 },
+  { name: "London",   temp: 15, hum: 72 },
+  { name: "Tokyo",    temp: 29, hum: 80 },
+  { name: "Sydney",   temp: 18, hum: 65 },
+  { name: "Dubai",    temp: 41, hum: 35 },
+  { name: "Paris",    temp: 17, hum: 68 },
+];
+
+function WeatherPanel() {
+  const [temps, setTemps] = useState(WEATHER_CITIES.map(c => ({ ...c })));
+  const [history, setHistory] = useState(() =>
+    Array.from({ length: 24 }, (_, i) => {
+      const h = {};
+      WEATHER_CITIES.forEach(c => { h[c.name] = +(c.temp + (Math.random() - 0.5) * 4).toFixed(1); });
+      h.hour = `${i}:00`;
+      return h;
+    })
+  );
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTemps(prev => prev.map(c => ({ ...c, temp: +(c.temp + (Math.random() - 0.5) * 0.3).toFixed(1) })));
+      setHistory(h => {
+        const entry = { hour: now() };
+        WEATHER_CITIES.forEach((c, i) => { entry[c.name] = +(temps[i]?.temp ?? c.temp).toFixed(1); });
+        return [...h.slice(-23), entry];
+      });
+    }, 3000);
+    return () => clearInterval(id);
+  }, [temps]);
+
+  const COLORS = [C.accent, C.gold, C.green, C.red, "#C084FC", "#FB923C"];
+
+  return (
+    <Card style={{ gridColumn: "span 2" }}>
+      <SectionLabel>Global temperature — °C</SectionLabel>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+        {temps.map((c, i) => (
+          <div key={c.name} style={{
+            background: C.bg, borderRadius: 8, padding: "8px 14px",
+            border: `1px solid ${C.border}`, minWidth: 90
+          }}>
+            <div style={{ fontSize: 10, color: C.muted }}>{c.name}</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: COLORS[i], fontFamily: "'IBM Plex Mono', monospace" }}>
+              {c.temp}°
+            </div>
+            <div style={{ fontSize: 10, color: C.dim }}>💧 {c.hum}%</div>
+          </div>
+        ))}
+      </div>
+      <ResponsiveContainer width="100%" height={160}>
+        <LineChart data={history} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={C.border} />
+          <XAxis dataKey="hour" tick={{ fontSize: 9, fill: C.muted }} interval={4} />
+          <YAxis tick={{ fontSize: 9, fill: C.dim }} width={28} />
+          <Tooltip contentStyle={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 11 }}
+            labelStyle={{ color: C.dim }} />
+          {WEATHER_CITIES.map((c, i) => (
+            <Line key={c.name} type="monotone" dataKey={c.name}
+              stroke={COLORS[i]} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+    </Card>
+  );
+}
+
+// ── News Feed ─────────────────────────────────────────────────────────────────
+const NEWS_POOL = [
+  { tag: "MARKETS",  head: "Fed signals pause in rate hikes through Q3", impact: "positive" },
+  { tag: "CRYPTO",   head: "Ethereum ETF inflows hit record $840M this week", impact: "positive" },
+  { tag: "TECH",     head: "Nvidia surpasses $4T market cap milestone", impact: "positive" },
+  { tag: "MACRO",    head: "US CPI holds steady at 2.3% in May 2026", impact: "neutral" },
+  { tag: "ENERGY",   head: "Oil slips as OPEC+ extends production cuts", impact: "negative" },
+  { tag: "CRYPTO",   head: "Solana network congestion triggers temporary slowdown", impact: "negative" },
+  { tag: "MARKETS",  head: "S&P 500 futures edge higher on earnings optimism", impact: "positive" },
+  { tag: "GLOBAL",   head: "ECB holds rates; Lagarde flags growth uncertainty", impact: "neutral" },
+  { tag: "TECH",     head: "OpenAI raises $6B in fresh funding round", impact: "neutral" },
+  { tag: "ENERGY",   head: "Solar capacity additions top 200GW globally in Q2", impact: "positive" },
+];
+
+function NewsPanel() {
+  const [feed, setFeed] = useState(NEWS_POOL.slice(0, 5).map((n, i) => ({ ...n, id: i, age: i * 18 })));
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setFeed(prev => {
+        const pick = NEWS_POOL[Math.floor(Math.random() * NEWS_POOL.length)];
+        return [{ ...pick, id: Date.now(), age: 0 }, ...prev.slice(0, 7)];
+      });
+    }, 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const impactColor = { positive: C.green, negative: C.red, neutral: C.gold };
+
+  return (
+    <Card>
+      <SectionLabel>Live market news</SectionLabel>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {feed.map((n, i) => (
+          <div key={n.id} style={{
+            padding: "10px 12px", borderRadius: 8,
+            background: i === 0 ? `${impactColor[n.impact]}10` : C.bg,
+            border: `1px solid ${i === 0 ? impactColor[n.impact] + "40" : C.border}`,
+            transition: "all 0.4s ease"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+              <span style={{
+                fontSize: 9, fontWeight: 700, letterSpacing: "0.1em",
+                color: impactColor[n.impact], textTransform: "uppercase"
+              }}>{n.tag}</span>
+              <span style={{ fontSize: 9, color: C.muted }}>{i === 0 ? "just now" : `${(i * 5)}m ago`}</span>
+            </div>
+            <div style={{ fontSize: 12, color: C.text, lineHeight: 1.5 }}>{n.head}</div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// ── Volume / Activity Bar ─────────────────────────────────────────────────────
+function VolumeBar() {
+  const symbols = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META"];
+  const [volumes, setVolumes] = useState(() => symbols.map(() => Math.floor(Math.random() * 80 + 20)));
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setVolumes(prev => prev.map(v => Math.max(5, Math.min(100, v + Math.floor((Math.random() - 0.5) * 15)))));
+    }, 2000);
+    return () => clearInterval(id);
+  }, []);
+
+  const data = symbols.map((s, i) => ({ sym: s, vol: volumes[i] }));
+
+  return (
+    <Card>
+      <SectionLabel>Relative trade volume — stocks</SectionLabel>
+      <ResponsiveContainer width="100%" height={180}>
+        <BarChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+          <XAxis dataKey="sym" tick={{ fontSize: 10, fill: C.dim }} />
+          <YAxis tick={{ fontSize: 9, fill: C.dim }} width={28} domain={[0, 100]} />
+          <Tooltip
+            contentStyle={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 11 }}
+            formatter={v => [`${v}%`, "Volume"]}
+          />
+          <Bar dataKey="vol" fill={C.accent} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        </BarChart>
+      </ResponsiveContainer>
+    </Card>
+  );
+}
+
+// ── Header ────────────────────────────────────────────────────────────────────
+function Header() {
+  const [time, setTime] = useState(now());
+  useEffect(() => {
+    const id = setInterval(() => setTime(now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div style={{
+      display: "flex", justifyContent: "space-between", alignItems: "center",
+      padding: "18px 24px", borderBottom: `1px solid ${C.border}`,
+      background: C.surface
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{
+          width: 32, height: 32, borderRadius: 8,
+          background: `linear-gradient(135deg, ${C.accent}, #818CF8)`,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: 16
+        }}>⚡</div>
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: C.text, letterSpacing: "-0.02em" }}>
+            Pulse Dashboard
+          </div>
+          <div style={{ fontSize: 10, color: C.muted }}>Real-time market intelligence</div>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+        <div style={{ textAlign: "right" }}>
+          <div style={{ fontSize: 10, color: C.muted }}>Live</div>
+          <div style={{ fontSize: 13, fontFamily: "'IBM Plex Mono', monospace", color: C.accent }}>{time}</div>
+        </div>
+        <div style={{
+          width: 8, height: 8, borderRadius: "50%", background: C.green,
+          boxShadow: `0 0 8px ${C.green}`, animation: "pulse 2s infinite"
+        }} />
+      </div>
+    </div>
+  );
+}
+
+// ── App ───────────────────────────────────────────────────────────────────────
+export default function App() {
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600;700&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: ${C.bg}; font-family: 'Inter', sans-serif; color: ${C.text}; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: ${C.bg}; }
+        ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
+      `}</style>
+
+      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+        <Header />
+
+        <div style={{ flex: 1, padding: "20px 24px", overflowY: "auto" }}>
+
+          {/* Row 1 — Stocks + Crypto sparklines */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 16, marginBottom: 16
+          }}>
+            <AssetPanel label="S&P 500"   seed={5480}  color={C.accent} pct={0.004} prefix="" />
+            <AssetPanel label="NASDAQ"    seed={19200} color="#818CF8"  pct={0.005} prefix="" />
+            <AssetPanel label="Gold"      seed={2380}  color={C.gold}   pct={0.003} prefix="$" suffix="/oz" />
+            <AssetPanel label="BTC / USD" seed={67800} color={C.green}  pct={0.012} prefix="$" />
+          </div>
+
+          {/* Row 2 — Crypto multi + Weather */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, 1fr)",
+            gap: 16, marginBottom: 16
+          }}>
+            <CryptoMulti />
+            <WeatherPanel />
+          </div>
+
+          {/* Row 3 — Volume + News */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 380px",
+            gap: 16
+          }}>
+            <VolumeBar />
+            <NewsPanel />
+          </div>
+
+        </div>
+      </div>
+    </>
+  );
+}
